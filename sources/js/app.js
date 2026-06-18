@@ -24,6 +24,9 @@ import * as C from "./constants.js";
 
 import * as svgIcons from "./icons.js";
 
+import * as i18n from "./i18n/i18n.js";
+import { t } from "./i18n/i18n.js";
+
 // --- Configuration ---
 // Array of background div IDs (must match IDs in sources/index.html)
 const dailyBackgroundImageIds = [
@@ -54,7 +57,7 @@ let bodyElement, themeToggleButton, hamburgerButton, optionsMenu, resetDailyButt
     unhideTasksButton, lastSavedTimestampElement, saveStatusElement, sectionToggles, dailyResetTimeElement,
     weeklyResetTimeElement, errorDisplayElement, errorMessageElement, errorCloseButton, errorCopyButton,
     appVersionElement, gitHashElement, wfVersionElement, scheduleDialog, moreInfoDialog, hiddenTasksDialog,
-    backgroundDivs, hideCompletedToggle = [];
+    languageSwitcherElement, backgroundDivs, hideCompletedToggle = [];
 
 
 // --- State Variables ---
@@ -98,6 +101,7 @@ function initializeDOMElements() {
     moreInfoDialog = document.getElementById("more-info");
     hiddenTasksDialog = document.getElementById("hidden-tasklist");
     hideCompletedToggle = document.getElementById("hide-completed");
+    languageSwitcherElement = document.getElementById("language-switcher");
 
     backgroundDivs = [];
     dailyBackgroundImageIds.forEach((id) => {
@@ -121,12 +125,12 @@ function forEachTask(callback) {
             // top-level tasks are not pushed in reverse order because they're immediately popped
             stack.push(tasks[section][i]);
             while (stack.length) {
-                const t = stack.pop();
-                callback(t); // do the thing
-                if (t.subtasks) {
-                    for (let j = t.subtasks.length - 1; j >= 0; j--) { /* eslint-disable-line max-depth */
+                const t_ = stack.pop();
+                callback(t_); // do the thing
+                if (t_.subtasks) {
+                    for (let j = t_.subtasks.length - 1; j >= 0; j--) { /* eslint-disable-line max-depth */
                         // subtasks are pushed in reverse order so that they're popped in the correct order
-                        stack.push(t.subtasks[j]);
+                        stack.push(t_.subtasks[j]);
                     }
                 }
             }
@@ -136,15 +140,19 @@ function forEachTask(callback) {
 
 export function getTaskById(id) {
     let task = undefined;
-    forEachTask((t) => {
-        if (t.id === id) {
-            task = t;
+    forEachTask((t_) => {
+        if (t_.id === id) {
+            task = t_;
         }
     });
     return task;
 }
 
 function prepTasks() {
+    // overlay translations onto the task/cycle data first so everything downstream sees localized text
+    i18n.localizeTasks(tasks);
+    i18n.localizeCycles(cycles);
+
     forEachTask((task) => {
         task.section = task.id.split("_")[0];
 
@@ -153,7 +161,7 @@ function prepTasks() {
         }
 
         if (task.id in moreInfo) {
-            task.moreInfo = moreInfo[task.id];
+            task.moreInfo = i18n.getMoreInfo(task.id) ?? moreInfo[task.id];
         }
 
         if (task.subtasks) {
@@ -170,37 +178,37 @@ function displayError(message) {
     console.error("Displaying Error:", message);
     errorMessageElement.textContent = message;
     errorDisplayElement.classList.add("visible");
-    if (errorCopyButton) { errorCopyButton.textContent = "Copy"; }
+    if (errorCopyButton) { errorCopyButton.textContent = t("error.copy"); }
 }
 
 function hideError() {
     if (!errorDisplayElement) { return; }
     errorDisplayElement.classList.remove("visible");
     errorMessageElement.textContent = "";
-    if (errorCopyButton) { errorCopyButton.textContent = "Copy"; }
+    if (errorCopyButton) { errorCopyButton.textContent = t("error.copy"); }
 }
 
 function copyErrorToClipboard() {
     const errorMessage = errorMessageElement.textContent;
     if (!errorMessage || !navigator.clipboard) {
         console.warn("Clipboard API not available or no error message to copy.");
-        if (errorCopyButton) { errorCopyButton.textContent = "Failed"; }
+        if (errorCopyButton) { errorCopyButton.textContent = t("error.failed"); }
         setTimeout(() => {
-            if (errorCopyButton) { errorCopyButton.textContent = "Copy"; }
+            if (errorCopyButton) { errorCopyButton.textContent = t("error.copy"); }
         }, 2000);
         return;
     }
     navigator.clipboard.writeText(errorMessage).then(() => {
         console.log("Error message copied to clipboard.");
-        if (errorCopyButton) { errorCopyButton.textContent = "Copied!"; }
+        if (errorCopyButton) { errorCopyButton.textContent = t("error.copied"); }
         setTimeout(() => {
-            if (errorCopyButton) { errorCopyButton.textContent = "Copy"; }
+            if (errorCopyButton) { errorCopyButton.textContent = t("error.copy"); }
         }, 2000);
     }).catch((err) => {
         console.error("Failed to copy error message: ", err);
-        if (errorCopyButton) { errorCopyButton.textContent = "Failed"; }
+        if (errorCopyButton) { errorCopyButton.textContent = t("error.failed"); }
         setTimeout(() => {
-            if (errorCopyButton) { errorCopyButton.textContent = "Copy"; }
+            if (errorCopyButton) { errorCopyButton.textContent = t("error.copy"); }
         }, 2000);
     });
 }
@@ -223,7 +231,7 @@ function handleThemeToggle() {
         localStorage.setItem(THEME_STORAGE_KEY, newTheme);
     } catch (e) {
         console.error("Could not save theme preference:", e);
-        displayError("Could not save theme preference.");
+        displayError(t("errors.themeSaveFailed"));
     }
 }
 
@@ -250,7 +258,8 @@ function loadThemePreference() {
 
 function updateLastSavedDisplay(timestamp) {
     if (lastSavedTimestampElement) {
-        lastSavedTimestampElement.textContent = `Last saved: ${formatTimestamp(timestamp)}`;
+        const time = timestamp ? formatTimestamp(timestamp) : t("save.never");
+        lastSavedTimestampElement.textContent = t("save.lastSaved", { time });
     } else {
         console.error("lastSavedTimestampElement not found");
     }
@@ -299,7 +308,8 @@ function displayLocalResetTimes() {
         const nextDailyResetTimestamp = getNextDailyMidnightUTC();
         const dailyDiff = nextDailyResetTimestamp - now;
         if (dailyResetTimeElement) {
-            dailyResetTimeElement.innerHTML = `(Resets in <span title="${new Date(nextDailyResetTimestamp).toString()}">${formatCountdown(dailyDiff)}</span>)`;
+            const timer = `<span title="${new Date(nextDailyResetTimestamp).toString()}">${formatCountdown(dailyDiff)}</span>`;
+            dailyResetTimeElement.innerHTML = t("countdown.resetsInTimer", { timer });
         }
 
         // Weekly
@@ -309,7 +319,8 @@ function displayLocalResetTimes() {
         }
         const weeklyDiff = nextWeeklyResetTimestamp - now;
         if (weeklyResetTimeElement) {
-            weeklyResetTimeElement.innerHTML = `(Resets in <span title="${new Date(nextWeeklyResetTimestamp).toString()}">${formatCountdown(weeklyDiff)}</span>)`;
+            const timer = `<span title="${new Date(nextWeeklyResetTimestamp).toString()}">${formatCountdown(weeklyDiff)}</span>`;
+            weeklyResetTimeElement.innerHTML = t("countdown.resetsInTimer", { timer });
         }
 
         // Other
@@ -318,8 +329,8 @@ function displayLocalResetTimes() {
         tasks.other.forEach((task) => displayOtherTaskCountdown(task));
     } catch (e) {
         console.error("Error calculating or displaying local reset times:", e);
-        if (dailyResetTimeElement) { dailyResetTimeElement.innerHTML = "(Resets 00:00 UTC)"; }
-        if (weeklyResetTimeElement) { weeklyResetTimeElement.innerHTML = "(Resets Mon 00:00 UTC)"; }
+        if (dailyResetTimeElement) { dailyResetTimeElement.innerHTML = t("countdown.dailyFallback"); }
+        if (weeklyResetTimeElement) { weeklyResetTimeElement.innerHTML = t("countdown.weeklyFallback"); }
     }
 }
 
@@ -336,20 +347,23 @@ export function displayOtherTaskCountdown(task) {
 
         if (taskTimes.isAvailable) {
             const diff = taskTimes.thisCycleLeaveTimestamp - now.getTime();
-            resetTimer.innerHTML = `(Available for <span title="${new Date(taskTimes.thisCycleLeaveTimestamp).toString()}">${formatCountdown(diff)}</span>)`;
+            const timer = `<span title="${new Date(taskTimes.thisCycleLeaveTimestamp).toString()}">${formatCountdown(diff)}</span>`;
+            resetTimer.innerHTML = t("countdown.availableForTimer", { timer });
 
             // Leaving soon notification (Arrival notification is handled in otherTaskReset, the same as always available tasks)
             if (diff < C.MILLISECONDS_PER_HOUR && checklistData.notificationPreferences[task.id] && checklistData.notificationsSent[leaveNotifId] !== resetCount) {
-                showNotification(`${task.title} Leaving Soon!`, `Approximately ${Math.round(diff / C.MILLISECONDS_PER_MINUTE)} minutes remaining.`);
+                showNotification(t("notif.leavingSoonTitle", { name: task.title }), t("notif.leavingSoonBody", { minutes: Math.round(diff / C.MILLISECONDS_PER_MINUTE) }));
                 checklistData.notificationsSent[leaveNotifId] = resetCount;
                 saveData(false);
             }
         } else { // task not available
-            resetTimer.innerHTML = `(Available in <span title="${new Date(taskTimes.nextResetTimestamp).toString()}">${formatCountdown(taskTimes.nextResetTimestamp - now.getTime())}</span>)`;
+            const timer = `<span title="${new Date(taskTimes.nextResetTimestamp).toString()}">${formatCountdown(taskTimes.nextResetTimestamp - now.getTime())}</span>`;
+            resetTimer.innerHTML = t("countdown.availableInTimer", { timer });
             if (checklistData.notificationsSent[leaveNotifId]) { delete checklistData.notificationsSent[leaveNotifId]; }
         }
     } else { // always available task
-        resetTimer.innerHTML = `(Resets in <span title="${new Date(taskTimes.nextResetTimestamp).toString()}">${formatCountdown(taskTimes.nextResetTimestamp - now.getTime())}</span>)`;
+        const timer = `<span title="${new Date(taskTimes.nextResetTimestamp).toString()}">${formatCountdown(taskTimes.nextResetTimestamp - now.getTime())}</span>`;
+        resetTimer.innerHTML = t("countdown.resetsInTimer", { timer });
     }
 }
 
@@ -455,7 +469,7 @@ function otherTaskReset(task) {
 
         // Send and record new notification
         if (checklistData.notificationPreferences[task.id] && checklistData.notificationsSent[task.id] !== resetCount) {
-            showNotification(`${task.title} has reset!`, "Vendor stock may have updated.");
+            showNotification(t("notif.resetTitle", { name: task.title }), t("notif.resetBody"));
             checklistData.notificationsSent[task.id] = resetCount;
             saveData(false);
         }
@@ -467,7 +481,7 @@ function otherTaskReset(task) {
 async function requestNotificationPermission() {
     if (!("Notification" in window)) {
         console.warn("This browser does not support desktop notification");
-        alert("This browser does not support desktop notifications.");
+        alert(t("notif.noSupport"));
         return false;
     }
     if (Notification.permission === "granted") {
@@ -478,11 +492,11 @@ async function requestNotificationPermission() {
         if (permission === "granted") {
             return true;
         } else {
-            alert("Notification permission was denied. You can enable it in your browser settings.");
+            alert(t("notif.denied"));
             return false;
         }
     } else {
-        alert("Notification permission has been denied. Please enable it in your browser settings if you wish to receive notifications.");
+        alert(t("notif.deniedPersist"));
         return false;
     }
 }
@@ -553,7 +567,7 @@ function createChecklistItem(task) { /* eslint-disable-line complexity, max-line
     if (task.ref) {
         const resetTimer = document.createElement("span");
         resetTimer.classList.add("other-countdown");
-        resetTimer.textContent = "(Loading...)";
+        resetTimer.textContent = t("countdown.loading");
         taskDescription.appendChild(resetTimer);
     }
 
@@ -567,8 +581,9 @@ function createChecklistItem(task) { /* eslint-disable-line complexity, max-line
     if (task.id.startsWith("other_")) {
         const notificationButton = document.createElement("button");
         notificationButton.classList.add("notification-toggle-btn", "task-ctrl-btn");
-        notificationButton.setAttribute("aria-label", `Toggle notifications for ${task.title}`);
-        notificationButton.title = `Toggle notifications for ${task.title}`;
+        const notifLabel = t("notif.toggleFor", { name: task.title });
+        notificationButton.setAttribute("aria-label", notifLabel);
+        notificationButton.title = notifLabel;
 
         notificationButton.innerHTML = svgIcons.bellIcon;
         if (checklistData.notificationPreferences[task.id]) { notificationButton.classList.add("active"); }
@@ -606,8 +621,9 @@ function createChecklistItem(task) { /* eslint-disable-line complexity, max-line
     // Hide Button
     const hideButton = document.createElement("button");
     hideButton.classList.add("task-ctrl-btn");
-    hideButton.setAttribute("aria-label", `Hide task: ${task.title}`);
-    hideButton.title = `Hide task: ${task.title}`;
+    const hideLabel = t("notif.hideTask", { name: task.title });
+    hideButton.setAttribute("aria-label", hideLabel);
+    hideButton.title = hideLabel;
     hideButton.innerHTML = svgIcons.hideIcon;
     hideButton.addEventListener("click", hideOrSkipTaskAction(task, false));
     controlsContainer.appendChild(hideButton);
@@ -730,11 +746,11 @@ function hideOrSkipTaskAction(task, skip) {
 }
 
 function updateParentCheckboxes(task) {
-    let t = task;
-    while (t.parentId) { // walk up the task tree
-        calcSectionStats(t.parentId);
+    let t_ = task;
+    while (t_.parentId) { // walk up the task tree
+        calcSectionStats(t_.parentId);
 
-        const parentTaskDefinition = getTaskById(t.parentId);
+        const parentTaskDefinition = getTaskById(t_.parentId);
 
         if (parentTaskDefinition && parentTaskDefinition.subtasks) {
             const allSubtasksDone = parentTaskDefinition.subtasks.every((st) => (checklistData.progress[st.id] || checklistData.hiddenTasks[st.id] || checklistData.skippedTasks[st.id]));
@@ -748,7 +764,7 @@ function updateParentCheckboxes(task) {
             if (parentDescription) { parentDescription.classList.toggle("checked", allSubtasksDone); }
         }
 
-        t = parentTaskDefinition; // move up a level
+        t_ = parentTaskDefinition; // move up a level
     }
     calcSectionStats(task.section);
     saveData();
@@ -797,7 +813,7 @@ function showScheduleAction(task, cycleIndex, isAvailable) {
         thead.innerHTML = "";
         tbody.innerHTML = "";
 
-        let header = "<tr><th>Date</th>";
+        let header = `<tr><th>${t("schedule.date")}</th>`;
         for (const column of cycles[task.id].columns) {
             header += `<th>${column.name}</th>`;
         }
@@ -813,7 +829,7 @@ function showScheduleAction(task, cycleIndex, isAvailable) {
         const currentCycleStartTime = ref.getTime() + (period * cyclesSinceRef);
 
         for (let i = 0; i <= cycleCount; i++) {
-            let date = "Now";
+            let date = t("schedule.now");
             if (i !== 0 || !isAvailable) {
                 const rowCycleStartDate = new Date(currentCycleStartTime + (period * i));
                 date = rowCycleStartDate.toISOString().split("T")[0]; // toISOString is always in UTC, which is what we want. The part before "T" is the date
@@ -821,7 +837,7 @@ function showScheduleAction(task, cycleIndex, isAvailable) {
 
             let repeat = "";
             if (i === cycleCount) {
-                repeat = `<tr><td colspan="${cycles[task.id].columns.length + 1}" class="cycle-repeats">(Cycle Repeats)</td></tr>`;
+                repeat = `<tr><td colspan="${cycles[task.id].columns.length + 1}" class="cycle-repeats">${t("schedule.cycleRepeats")}</td></tr>`;
             }
 
             let row = `${repeat}<tr><td>${date}</td>`; // intermediate `row` variable is needed because manipulating `tbody.innerHTML` automatically adds `</tr>` tag
@@ -870,12 +886,12 @@ function makeInfoLine(task, appendTo) { /* eslint-disable-line max-lines-per-fun
             let prefix;
             const isAvailable = calcTaskTimes(task, now).isAvailable;
             if (task.section === "weekly") {
-                prefix = "This&nbsp;Week";
+                prefix = t("cycle.thisWeek");
             } else if (task.section === "daily") {
-                prefix = "Today";
+                prefix = t("cycle.today");
             } else {
-                prefix = "Current&nbsp;Cycle";
-                if (!isAvailable) { prefix = "Next&nbsp;Cycle"; }
+                prefix = t("cycle.currentCycle");
+                if (!isAvailable) { prefix = t("cycle.nextCycle"); }
             }
 
             const resetCount = calcResetCount(task, now, ref); // calcResetCount handles DST
@@ -897,7 +913,7 @@ function makeInfoLine(task, appendTo) { /* eslint-disable-line max-lines-per-fun
             const showSchedule = document.createElement("button");
             showSchedule.type = "button";
             showSchedule.classList.add("more-info-btn");
-            showSchedule.innerHTML = "Show&nbsp;Schedule";
+            showSchedule.innerHTML = t("info.showSchedule");
             showSchedule.addEventListener("click", showScheduleAction(task, cycleIndex, isAvailable));
             currentCycle.appendChild(showSchedule);
 
@@ -910,19 +926,19 @@ function makeInfoLine(task, appendTo) { /* eslint-disable-line max-lines-per-fun
             const infoLine = document.createElement("div");
             infoLine.classList.add("info-line");
             let infoLineHTML = "";
-            infoLineHTML += makeInfoLineItem(task, "location", "Location", svgIcons.locationIcon);
-            infoLineHTML = infoLineHTML.replace("Base of Operations", C.BASE_OF_OPERATIONS_TOOLTIP);
-            infoLineHTML += makeInfoLineItem(task, "npc", "NPC", svgIcons.npcIcon);
-            infoLineHTML += makeInfoLineItem(task, "terminal", "Terminal", svgIcons.terminalIcon);
-            infoLineHTML += makeInfoLineItem(task, "prereq", "Requirements", svgIcons.prereqIcon);
-            infoLineHTML += makeInfoLineItem(task, "info", "Info", svgIcons.infoIcon);
+            infoLineHTML += makeInfoLineItem(task, "location", t("info.location"), svgIcons.locationIcon);
+            infoLineHTML = infoLineHTML.replace(t("baseOfOperations.label"), i18n.baseOfOperationsHTML());
+            infoLineHTML += makeInfoLineItem(task, "npc", t("info.npc"), svgIcons.npcIcon);
+            infoLineHTML += makeInfoLineItem(task, "terminal", t("info.terminal"), svgIcons.terminalIcon);
+            infoLineHTML += makeInfoLineItem(task, "prereq", t("info.requirements"), svgIcons.prereqIcon);
+            infoLineHTML += makeInfoLineItem(task, "info", t("info.info"), svgIcons.infoIcon);
             infoLine.innerHTML = infoLineHTML;
 
             if (task.moreInfo) {
                 const showMoreInfo = document.createElement("button");
                 showMoreInfo.type = "button";
                 showMoreInfo.classList.add("more-info-btn");
-                showMoreInfo.innerHTML = "More&nbsp;Info";
+                showMoreInfo.innerHTML = t("info.moreInfo");
                 showMoreInfo.addEventListener("click", showMoreInfoAction(task));
                 const span = document.createElement("span");
                 span.appendChild(showMoreInfo);
@@ -1121,10 +1137,10 @@ function handleResetConfirmation(buttonElement, confirmKey, defaultText, resetAc
             if (key !== confirmKey && confirmState[key].isConfirming) {
                 let btnElement, btnText;
                 /* eslint-disable @stylistic/max-statements-per-line, @stylistic/brace-style */
-                if (key === "all") { btnElement = resetButton; btnText = "Reset All Checks"; }
-                else if (key === "daily") { btnElement = resetDailyButton; btnText = "Reset Daily Checks"; }
-                else if (key === "weekly") { btnElement = resetWeeklyButton; btnText = "Reset Weekly Checks"; }
-                else if (key === "unhide") { btnElement = unhideTasksButton; btnText = "Unhide All Tasks"; }
+                if (key === "all") { btnElement = resetButton; btnText = t("menu.resetAll"); }
+                else if (key === "daily") { btnElement = resetDailyButton; btnText = t("menu.resetDaily"); }
+                else if (key === "weekly") { btnElement = resetWeeklyButton; btnText = t("menu.resetWeekly"); }
+                else if (key === "unhide") { btnElement = unhideTasksButton; btnText = t("menu.unhideAll"); }
                 /* eslint-enable @stylistic/max-statements-per-line, @stylistic/brace-style */
                 if (btnElement) {
                     resetSpecificButtonState(btnElement, btnText, key);
@@ -1139,7 +1155,7 @@ function handleResetConfirmation(buttonElement, confirmKey, defaultText, resetAc
         resetSpecificButtonState(buttonElement, defaultText, confirmKey);
     } else {
         confirmState[confirmKey].isConfirming = true;
-        buttonElement.textContent = "Are you Sure?";
+        buttonElement.textContent = t("menu.confirm");
         buttonElement.classList.add("confirming");
         clearTimeout(confirmState[confirmKey].timeout);
 
@@ -1279,9 +1295,9 @@ function saveData(showStatus = true) {
         if (showStatus) { showSaveStatus(); }
     } catch (e) {
         console.error("Error saving data to localStorage:", e);
-        let userMessage = "Could not save progress.";
+        let userMessage = t("errors.saveFailed");
         if (e.name === "QuotaExceededError" || (e.code && (e.code === 22 || e.code === 1014))) {
-            userMessage = "Could not save progress. Browser storage might be full.";
+            userMessage = t("errors.saveFailedQuota");
         }
         displayError(userMessage);
     }
@@ -1301,7 +1317,7 @@ function loadData() {
             } else { console.warn("Invalid data format found in localStorage. Starting fresh."); }
         } catch (e) {
             console.error("Error parsing saved data:", e);
-            displayError("Failed to load saved progress. Data might be corrupted.");
+            displayError(t("errors.loadFailed"));
             checklistData = newChecklistData();
         }
     }
@@ -1309,6 +1325,8 @@ function loadData() {
 
 export function loadAndInitializeApp() { /* eslint-disable-line max-lines-per-function */
     initializeDOMElements();
+    i18n.applyStaticTranslations();
+    i18n.setupLanguageSwitcher(languageSwitcherElement);
     hideError();
     loadThemePreference();
     loadData();
@@ -1329,7 +1347,7 @@ export function loadAndInitializeApp() { /* eslint-disable-line max-lines-per-fu
     } else { console.error("git hash element not found!"); }
 
     if (wfVersionElement) {
-        wfVersionElement.textContent = `Warframe Version ${WARFRAME_VERSION}`;
+        wfVersionElement.textContent = t("footer.warframeVersion", { version: WARFRAME_VERSION });
     } else { console.error("Warframe version element not found!"); }
 
     if (hideCompletedToggle) {
@@ -1343,19 +1361,19 @@ export function loadAndInitializeApp() { /* eslint-disable-line max-lines-per-fu
     } else { console.error("Hide Completed Toggle not found!"); }
 
     if (resetDailyButton) {
-        resetDailyButton.addEventListener("click", () => handleResetConfirmation(resetDailyButton, "daily", "Reset Daily Checks", resetDailyAction));
+        resetDailyButton.addEventListener("click", () => handleResetConfirmation(resetDailyButton, "daily", t("menu.resetDaily"), resetDailyAction));
     } else { console.error("Reset Daily button element not found!"); }
 
     if (resetWeeklyButton) {
-        resetWeeklyButton.addEventListener("click", () => handleResetConfirmation(resetWeeklyButton, "weekly", "Reset Weekly Checks", resetWeeklyAction));
+        resetWeeklyButton.addEventListener("click", () => handleResetConfirmation(resetWeeklyButton, "weekly", t("menu.resetWeekly"), resetWeeklyAction));
     } else { console.error("Reset Weekly button element not found!"); }
 
     if (resetButton) {
-        resetButton.addEventListener("click", () => handleResetConfirmation(resetButton, "all", "Reset All Checks", resetAllAction));
+        resetButton.addEventListener("click", () => handleResetConfirmation(resetButton, "all", t("menu.resetAll"), resetAllAction));
     } else { console.error("Reset All button element not found!"); }
 
     if (unhideTasksButton) {
-        unhideTasksButton.addEventListener("click", () => handleResetConfirmation(unhideTasksButton, "unhide", "Unhide All Tasks", unhideAllAction));
+        unhideTasksButton.addEventListener("click", () => handleResetConfirmation(unhideTasksButton, "unhide", t("menu.unhideAll"), unhideAllAction));
     } else { console.error("Unhide Tasks button not found!"); }
 
 
@@ -1429,11 +1447,12 @@ document.addEventListener("DOMContentLoaded", () => {
         console.error("Critical Error during app.js initialization:", error);
         const errDisp = document.getElementById("error-display");
         const errMsg = document.getElementById("error-message");
+        const criticalMessage = t("errors.critical");
         if (errDisp && errMsg) {
-            errMsg.textContent = "A critical error occurred during application startup. Please check the console.";
+            errMsg.textContent = criticalMessage;
             errDisp.classList.add("visible");
         } else {
-            alert("A critical error occurred during application startup. Please check the console.");
+            alert(criticalMessage);
         }
     }
 });
