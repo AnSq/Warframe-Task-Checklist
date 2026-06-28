@@ -191,6 +191,7 @@ a.git-hash-text {
     margin-left: 0.4rem;
     display: inline-block;
     font-variant-numeric: tabular-nums;
+    white-space: nowrap;
 }
 
 /* --- Interactive Elements (Using Variables) --- */
@@ -433,6 +434,15 @@ body:not(.light-mode) img.icon-filter {
     display: inline;
     vertical-align: text-bottom;
     margin: 0 0.25em;
+}
+/* inline cost after an item (e.g. Teshin's Steel Essence price) */
+.cycle-cost {
+    color: var(--text-muted);
+    white-space: nowrap;
+}
+.cycle-cost::before {
+    content: "·";
+    margin: 0 0.4em;
 }
 .current-cycle span:last-of-type {
     margin-right: 1em;
