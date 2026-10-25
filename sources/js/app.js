@@ -70,6 +70,7 @@ let checklistData = newChecklistData();
 let currentTheme = "dark";
 let saveStatusTimeout;
 let countdownInterval;
+// let tooltipIdCounter = 0;
 
 // --- Function Definitions ---
 
@@ -289,6 +290,7 @@ function setDailyBackground() {
 function handleResets() {
     runAutoResets();
     displayLocalResetTimes();
+    attachTooltips();
 }
 
 function displayLocalResetTimes() {
@@ -462,6 +464,26 @@ function otherTaskReset(task) {
     }
 
     return didReset;
+}
+
+function attachTooltips() {
+    const unattached = document.querySelectorAll("[title]");
+    for (const el of unattached) {
+        const tooltipContent = el.title;
+        el.removeAttribute("title");
+        const popover = document.createElement("div");
+        popover.popover = "auto";
+        // popover.id = `tooltip${tooltipIdCounter++}`;
+        // el.dataset.tooltipId = popover.id;
+        popover.innerHTML = tooltipContent;
+        el.appendChild(popover);
+        el.addEventListener("mouseenter", () => {
+            popover.showPopover({ source: el });
+        });
+        el.addEventListener("mouseleave", () => {
+            popover.hidePopover();
+        });
+    }
 }
 
 async function requestNotificationPermission() {
