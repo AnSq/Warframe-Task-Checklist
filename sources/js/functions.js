@@ -249,8 +249,3 @@ export function makeSectionStats(parent) {
     statsContainer.appendChild(statsBox);
     return statsContainer;
 }
-
-export function factionIcon(name) {
-    const src = iconURL(`tasks/syndicates/${name}`);
-    return `<img class="icon-filter inline-icon" src="${src}">`;
-}
